@@ -1,0 +1,90 @@
+plugins {
+    id 'application'
+}
+
+group = 'com.redline.launcher'
+version = '2.3.1'
+
+repositories {
+    mavenCentral()
+}
+
+dependencies {
+    implementation 'com.google.code.gson:gson:2.13.2'
+}
+
+application {
+    applicationName = 'redline-launcher'
+    mainClass = 'com.redline.launcher.RedlineLauncher'
+}
+
+java {
+    toolchain {
+        languageVersion = JavaLanguageVersion.of(21)
+    }
+}
+
+sourceSets.main.resources.srcDir(layout.buildDirectory.dir('generated/resources/main'))
+
+tasks.register('embedVisualMod') {
+    dependsOn rootProject.tasks.named('remapJar')
+    outputs.dir(layout.buildDirectory.dir('generated/resources/main'))
+    doLast {
+        def output = layout.buildDirectory.dir('generated/resources/main/bundled').get().asFile
+        output.mkdirs()
+        def remapped = rootProject.tasks.named('remapJar').get().archiveFile.get().asFile
+        if (!remapped.isFile()) {
+            throw new GradleException("Remapped Fabric mod not found: ${remapped}")
+        }
+        def destination = new File(output, 'REDLINE-VISUALS.jar')
+        destination.bytes = remapped.bytes
+        def digest = java.security.MessageDigest.getInstance('SHA-256').digest(destination.bytes)
+        def hex = digest.collect { String.format('%02x', it) }.join('')
+        new File(output, 'REDLINE-VISUALS.jar.sha256').text = hex + '  REDLINE-VISUALS.jar\n'
+        logger.lifecycle("Embedded REDLINE mod: ${destination} (${hex})")
+    }
+}
+
+tasks.named('processResources') {
+    dependsOn tasks.named('embedVisualMod')
+}
+
+tasks.named('jar') {
+    archiveBaseName = 'redline-launcher'
+    archiveVersion = '2.3.1'
+    manifest {
+        attributes('Main-Class': application.mainClass.get())
+    }
+}
+
+tasks.register('packageWindowsExe', Exec) {
+    group = 'distribution'
+    description = 'Builds a self-contained Windows installer EXE with a bundled Java 21 runtime.'
+    dependsOn tasks.named('installDist')
+    doFirst {
+        if (!System.getProperty('os.name').toLowerCase(Locale.ROOT).contains('win')) {
+            throw new GradleException('jpackage EXE builds must run on Windows. Use Windows or the windows-latest GitHub Actions workflow.')
+        }
+        def inputDir = layout.buildDirectory.dir('install/redline-launcher/lib').get().asFile
+        def destination = layout.buildDirectory.dir('jpackage').get().asFile
+        destination.mkdirs()
+        def icon = file('src/main/resources/redline.ico')
+        if (!icon.isFile()) throw new GradleException("Missing launcher icon: ${icon}")
+        commandLine 'jpackage',
+                '--type', 'exe',
+                '--name', 'REDLINE-CLIENT',
+                '--app-version', '2.3.1',
+                '--vendor', 'REDLINE',
+                '--description', 'REDLINE VISUALS launcher for Minecraft 1.21.11',
+                '--input', inputDir.absolutePath,
+                '--main-jar', 'redline-launcher-2.3.1.jar',
+                '--main-class', 'com.redline.launcher.RedlineLauncher',
+                '--dest', destination.absolutePath,
+                '--icon', icon.absolutePath,
+                '--win-menu',
+                '--win-shortcut',
+                '--win-dir-chooser',
+                '--win-per-user-install',
+                '--add-modules', 'ALL-MODULE-PATH'
+    }
+}

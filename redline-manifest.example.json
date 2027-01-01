@@ -1,0 +1,9 @@
+{
+  "minecraftVersion": "1.21.11",
+  "fabricLoaderVersion": "0.18.1",
+  "mod": {
+    "file": "REDLINE-VISUALS.jar",
+    "url": "https://your-host.example/releases/REDLINE-VISUALS.jar",
+    "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+  }
+}

@@ -1,0 +1,6 @@
+REDLINE VISUALS 2.3.1
+Minecraft Java 1.21.11
+Fabric Loader 0.18.1
+Fabric API 0.141.7+1.21.11
+Java 21
+Chat commands: removed; settings are available in ClickGUI sections.
