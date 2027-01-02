@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "id": "redline_visuals",
+  "version": "${version}",
+  "name": "REDLINE VISUALS 2.3.1",
+  "description": "Client-side visuals, viewmodel editor, HUD, themes and music tools for Minecraft 1.21.11.",
+  "environment": "client",
+  "mixins": ["redline_visuals.mixins.json"],
+  "entrypoints": {
+    "client": ["com.redline.visuals.RedlineClient"]
+  },
+  "depends": {
+    "fabricloader": ">=0.18.1",
+    "minecraft": "1.21.11",
+    "java": ">=21",
+    "fabric-api": ">=0.141.4"
+  }
+}
