@@ -1,38 +1,154 @@
-name: Build REDLINE Windows client
+
+name: Build REDLINE Windows EXE
 
 on:
   workflow_dispatch:
   push:
-    branches: [ main ]
+    branches:
+      - main
     paths:
       - 'src/**'
       - 'launcher/**'
       - 'build.gradle'
       - 'settings.gradle'
       - 'gradle.properties'
+      - 'REDLINE-VISUALS-2.3.1/**'
+      - '.github/workflows/build-windows-exe.yml'
+
+permissions:
+  contents: read
 
 jobs:
-  build-windows:
+  build-windows-exe:
+    name: Build Fabric mod and Windows installer
     runs-on: windows-latest
+    timeout-minutes: 90
+
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
       - name: Set up Java 21
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '21'
-      - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v4
+
+      - name: Set up Gradle 9.2.1
+        uses: gradle/actions/setup-gradle@v6
         with:
-          gradle-version: 9.2.1
-      - name: Build mod and Windows installer
+          gradle-version: '9.2.1'
+          cache-provider: basic
+
+      - name: Find REDLINE project directory
+        id: project
         shell: pwsh
-        run: gradle --no-daemon clean build :launcher:packageWindowsExe
-      - name: Upload Windows installer
-        uses: actions/upload-artifact@v4
+        run: |
+          $workspace = $env:GITHUB_WORKSPACE
+          $candidates = @(
+            $workspace,
+            (Join-Path $workspace 'REDLINE-VISUALS-2.3.1')
+          )
+
+          $project = $null
+          foreach ($candidate in $candidates) {
+            $required = @(
+              'settings.gradle',
+              'build.gradle',
+              'launcher/build.gradle',
+              'launcher/src/main/resources/redline.ico',
+              'src/main/resources/fabric.mod.json'
+            )
+
+            $valid = $true
+            foreach ($item in $required) {
+              if (-not (Test-Path (Join-Path $candidate $item) -PathType Leaf)) {
+                $valid = $false
+                break
+              }
+            }
+
+            if ($valid) {
+              $project = $candidate
+              break
+            }
+          }
+
+          if (-not $project) {
+            $settings = Get-ChildItem -Path $workspace -Filter 'settings.gradle' -File -Recurse |
+              Where-Object { $_.FullName -notmatch '[\\/]\.git[\\/]' } |
+              Select-Object -First 1
+
+            if ($settings) {
+              $candidate = $settings.Directory.FullName
+              $required = @(
+                'build.gradle',
+                'launcher/build.gradle',
+                'launcher/src/main/resources/redline.ico',
+                'src/main/resources/fabric.mod.json'
+              )
+              $valid = $true
+              foreach ($item in $required) {
+                if (-not (Test-Path (Join-Path $candidate $item) -PathType Leaf)) {
+                  $valid = $false
+                  break
+                }
+              }
+              if ($valid) { $project = $candidate }
+            }
+          }
+
+          if (-not $project) {
+            throw 'REDLINE Gradle project not found. Check project files and folder structure.'
+          }
+
+          $relative = [System.IO.Path]::GetRelativePath($workspace, $project)
+          "project_dir=$relative" |
+            Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+
+          Write-Host "REDLINE project found: $project"
+
+      - name: Check Windows packaging tools
+        shell: pwsh
+        run: |
+          java -version
+          gradle --version
+
+          if (-not (Get-Command jpackage -ErrorAction SilentlyContinue)) {
+            throw 'jpackage is missing.'
+          }
+
+          if (-not (Get-Command candle.exe -ErrorAction SilentlyContinue) -or
+              -not (Get-Command light.exe -ErrorAction SilentlyContinue)) {
+            throw 'WiX 3 tools candle.exe/light.exe are required.'
+          }
+
+      - name: Build mod and package standalone Windows EXE
+        shell: pwsh
+        working-directory: ${{ steps.project.outputs.project_dir }}
+        run: |
+          gradle --no-daemon --stacktrace clean build :launcher:packageWindowsExe
+
+      - name: Verify generated EXE
+        shell: pwsh
+        working-directory: ${{ steps.project.outputs.project_dir }}
+        run: |
+          $exe = Get-ChildItem 'launcher/build/jpackage' -Filter '*.exe' -File |
+            Select-Object -First 1
+
+          if (-not $exe) {
+            throw 'Windows EXE was not generated.'
+          }
+
+          Write-Host "Created: $($exe.FullName)"
+          Get-FileHash $exe.FullName -Algorithm SHA256
+
+      - name: Upload Windows EXE and Fabric mod JAR
+        uses: actions/upload-artifact@v7
         with:
           name: REDLINE-CLIENT-Windows-EXE
-          path: launcher/build/jpackage/*.exe
+          path: |
+            ${{ steps.project.outputs.project_dir }}/launcher/build/jpackage/*.exe
+            ${{ steps.project.outputs.project_dir }}/build/libs/*.jar
           if-no-files-found: error
           retention-days: 30
